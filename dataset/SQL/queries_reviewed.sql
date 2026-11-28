@@ -48,7 +48,7 @@ FROM ranked_cities
 WHERE city_rank = 1
 ORDER BY country, city;
 
--- Q5. Airline companies using Airbus A300 aircraft
+-- Q5. Airline companies using Airbus A300 family aircraft
 SELECT DISTINCT
     ac.company_name
 FROM airline_company AS ac
@@ -58,7 +58,7 @@ JOIN flight AS f
     ON fs.flight_number = f.flight_number
 JOIN aircraft AS a
     ON f.aircraft_iata = a.aircraft_iata
-WHERE a.aircraft_name = 'Airbus A300'
+WHERE a.aircraft_name LIKE 'Airbus A300%'
 ORDER BY ac.company_name;
 
 -- Q6. Customers who flew to Sydney, Australia
