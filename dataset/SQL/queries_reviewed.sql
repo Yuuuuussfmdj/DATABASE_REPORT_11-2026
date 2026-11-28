@@ -195,14 +195,15 @@ ranked_cities AS (
     FROM city_preferences
 )
 SELECT
+    preference_rank,
     city,
     country,
     number_of_customers,
     number_of_trips,
     number_of_tickets
 FROM ranked_cities
-WHERE preference_rank = 1
-ORDER BY country, city;
+WHERE preference_rank <= 10
+ORDER BY preference_rank, country, city;
 
 -- Q12. Destination cities preferred by men
 -- Preference is measured primarily by unique customers,
@@ -241,14 +242,15 @@ ranked_cities AS (
     FROM city_preferences
 )
 SELECT
+    preference_rank,
     city,
     country,
     number_of_customers,
     number_of_trips,
     number_of_tickets
 FROM ranked_cities
-WHERE preference_rank = 1
-ORDER BY country, city;
+WHERE preference_rank <= 10
+ORDER BY preference_rank, country, city;
 
 -- Q13. Number of customers by country flying to Paris
 SELECT
