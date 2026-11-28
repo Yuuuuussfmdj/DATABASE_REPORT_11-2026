@@ -32,19 +32,25 @@ WITH city_counts AS (
         COUNT(*) AS number_of_airports
     FROM airport
     GROUP BY city, country
+),
+ranked_cities AS (
+    SELECT *,
+        DENSE_RANK() OVER (
+            ORDER BY number_of_airports DESC
+        ) AS city_rank
+    FROM city_counts
 )
 SELECT
     city,
-    country
-FROM city_counts
-WHERE number_of_airports = (
-    SELECT MAX(number_of_airports)
-    FROM city_counts
-)
-ORDER BY city, country;
+    country,
+    number_of_airports
+FROM ranked_cities
+WHERE city_rank = 1
+ORDER BY country, city;
 
--- Q5. Airline companies using aircraft in the Airbus A300 family
-SELECT DISTINCT ac.company_name
+-- Q5. Airline companies using Airbus A300 aircraft
+SELECT DISTINCT
+    ac.company_name
 FROM airline_company AS ac
 JOIN flight_schedule AS fs
     ON ac.company_id = fs.company_id
@@ -52,7 +58,7 @@ JOIN flight AS f
     ON fs.flight_number = f.flight_number
 JOIN aircraft AS a
     ON f.aircraft_iata = a.aircraft_iata
-WHERE a.aircraft_name LIKE 'Airbus A300%'
+WHERE a.aircraft_name = 'Airbus A300'
 ORDER BY ac.company_name;
 
 -- Q6. Customers who flew to Sydney, Australia
@@ -75,31 +81,50 @@ ORDER BY c.client_id;
 
 -- Q7. Busiest airport by inbound and outbound flights
 WITH airport_traffic AS (
-    SELECT depart_airport_id AS airport_id
+    SELECT
+        depart_airport_id AS airport_id,
+        'outbound' AS direction
     FROM flight
+
     UNION ALL
-    SELECT arrive_airport_id AS airport_id
+
+    SELECT
+        arrive_airport_id AS airport_id,
+        'inbound' AS direction
     FROM flight
 ),
 traffic_counts AS (
     SELECT
         airport_id,
+        COUNT(*) FILTER (
+            WHERE direction = 'inbound'
+        ) AS inbound_flights,
+        COUNT(*) FILTER (
+            WHERE direction = 'outbound'
+        ) AS outbound_flights,
         COUNT(*) AS total_flights
     FROM airport_traffic
     GROUP BY airport_id
+),
+ranked_airports AS (
+    SELECT *,
+        DENSE_RANK() OVER (
+            ORDER BY total_flights DESC
+        ) AS airport_rank
+    FROM traffic_counts
 )
 SELECT
     a.airport_id,
     a.airport_name,
     a.city,
-    a.country
-FROM airport AS a
-JOIN traffic_counts AS tc
-    ON a.airport_id = tc.airport_id
-WHERE tc.total_flights = (
-    SELECT MAX(total_flights)
-    FROM traffic_counts
-)
+    a.country,
+    r.inbound_flights,
+    r.outbound_flights,
+    r.total_flights
+FROM ranked_airports AS r
+JOIN airport AS a
+    ON r.airport_id = a.airport_id
+WHERE r.airport_rank = 1
 ORDER BY a.airport_id;
 
 -- Q8. Average ticket price in economy class
@@ -115,6 +140,8 @@ FROM flight_ticket
 WHERE travel_class = 'business';
 
 -- Q10. Destination airports of French customers
+-- French customers are defined as customers
+-- whose country of residence is France.
 SELECT DISTINCT
     a.airport_name,
     a.city,
@@ -132,11 +159,19 @@ WHERE c.country_residence = 'France'
 ORDER BY a.country, a.city, a.airport_name;
 
 -- Q11. Destination cities preferred by women
-WITH destination_counts AS (
+-- Preference is measured primarily by unique customers,
+-- followed by unique trips and ticket counts.
+-- Cities with identical metrics share the same rank.
+WITH city_preferences AS (
     SELECT
         a.city,
         a.country,
-        COUNT(*) AS number_of_visits
+        COUNT(DISTINCT c.client_id)
+            AS number_of_customers,
+        COUNT(DISTINCT t.trip_id)
+            AS number_of_trips,
+        COUNT(ft.ticket_id)
+            AS number_of_tickets
     FROM client AS c
     JOIN trip AS t
         ON c.client_id = t.client_id
@@ -148,21 +183,41 @@ WITH destination_counts AS (
         ON f.arrive_airport_id = a.airport_id
     WHERE c.gender = 'F'
     GROUP BY a.city, a.country
+),
+ranked_cities AS (
+    SELECT *,
+        DENSE_RANK() OVER (
+            ORDER BY
+                number_of_customers DESC,
+                number_of_trips DESC,
+                number_of_tickets DESC
+        ) AS preference_rank
+    FROM city_preferences
 )
-SELECT city, country
-FROM destination_counts
-WHERE number_of_visits = (
-    SELECT MAX(number_of_visits)
-    FROM destination_counts
-)
-ORDER BY city, country;
+SELECT
+    city,
+    country,
+    number_of_customers,
+    number_of_trips,
+    number_of_tickets
+FROM ranked_cities
+WHERE preference_rank = 1
+ORDER BY country, city;
 
 -- Q12. Destination cities preferred by men
-WITH destination_counts AS (
+-- Preference is measured primarily by unique customers,
+-- followed by unique trips and ticket counts.
+-- Cities with identical metrics share the same rank.
+WITH city_preferences AS (
     SELECT
         a.city,
         a.country,
-        COUNT(*) AS number_of_visits
+        COUNT(DISTINCT c.client_id)
+            AS number_of_customers,
+        COUNT(DISTINCT t.trip_id)
+            AS number_of_trips,
+        COUNT(ft.ticket_id)
+            AS number_of_tickets
     FROM client AS c
     JOIN trip AS t
         ON c.client_id = t.client_id
@@ -174,14 +229,26 @@ WITH destination_counts AS (
         ON f.arrive_airport_id = a.airport_id
     WHERE c.gender = 'M'
     GROUP BY a.city, a.country
+),
+ranked_cities AS (
+    SELECT *,
+        DENSE_RANK() OVER (
+            ORDER BY
+                number_of_customers DESC,
+                number_of_trips DESC,
+                number_of_tickets DESC
+        ) AS preference_rank
+    FROM city_preferences
 )
-SELECT city, country
-FROM destination_counts
-WHERE number_of_visits = (
-    SELECT MAX(number_of_visits)
-    FROM destination_counts
-)
-ORDER BY city, country;
+SELECT
+    city,
+    country,
+    number_of_customers,
+    number_of_trips,
+    number_of_tickets
+FROM ranked_cities
+WHERE preference_rank = 1
+ORDER BY country, city;
 
 -- Q13. Number of customers by country flying to Paris
 SELECT
@@ -211,11 +278,21 @@ GROUP BY city, country
 ORDER BY number_of_hotels DESC, city, country;
 
 -- Q15. Total amount spent by Tatiana REZE on flights
-SELECT SUM(ft.ticket_price_paid) AS total_flight_spending
+SELECT
+    c.client_id,
+    c.first_name,
+    c.family_name,
+    COALESCE(SUM(ft.ticket_price_paid), 0)
+        AS total_flight_spending
 FROM client AS c
-JOIN trip AS t
+LEFT JOIN trip AS t
     ON c.client_id = t.client_id
-JOIN flight_ticket AS ft
+LEFT JOIN flight_ticket AS ft
     ON t.trip_id = ft.trip_id
 WHERE c.first_name = 'Tatiana'
-    AND c.family_name = 'REZE';
+    AND c.family_name = 'REZE'
+GROUP BY
+    c.client_id,
+    c.first_name,
+    c.family_name
+ORDER BY c.client_id;
